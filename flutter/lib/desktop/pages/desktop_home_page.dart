@@ -49,6 +49,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   var watchIsCanRecordAudio = false;
   Timer? _updateTimer;
   bool isCardClosed = false;
+  bool _tsrsShowTemporaryPassword = false;
 
   final RxBool _editHover = false.obs;
   final RxBool _block = false.obs;
@@ -150,7 +151,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     return ChangeNotifierProvider.value(
       value: gFFI.serverModel,
       child: Container(
-        width: isIncomingOnly ? 280.0 : 200.0,
+        width: isIncomingOnly ? 280.0 : 250.0,
         color: Theme.of(context).colorScheme.background,
         child: Stack(
           children: [
@@ -241,7 +242,26 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                                   ?.color
                                   ?.withOpacity(0.5)),
                         ).marginOnly(top: 5),
-                        buildPopupMenu(context)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            InkWell(
+                              onTap: () {
+                                final id = model.serverId.text.trim();
+                                if (id.isNotEmpty) {
+                                  Clipboard.setData(ClipboardData(text: id));
+                                  showToast(translate('Copied'));
+                                }
+                              },
+                              child: Tooltip(
+                                message: translate('Copy'),
+                                child: const Icon(Icons.copy, size: 18),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            buildPopupMenu(context),
+                          ],
+                        ),
                       ],
                     ),
                   ),
@@ -343,7 +363,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                       Expanded(
                         child: GestureDetector(
                           onDoubleTap: () {
-                            if (showOneTime) {
+                            if (showOneTime && _tsrsShowTemporaryPassword) {
                               Clipboard.setData(
                                   ClipboardData(text: model.serverPasswd.text));
                               showToast(translate("Copied"));
@@ -352,6 +372,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                           child: TextFormField(
                             controller: model.serverPasswd,
                             readOnly: true,
+                            obscureText: showOneTime && !_tsrsShowTemporaryPassword,
+                            enableInteractiveSelection: !showOneTime || _tsrsShowTemporaryPassword,
                             decoration: InputDecoration(
                               border: InputBorder.none,
                               contentPadding:
@@ -361,6 +383,19 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                           ).workaroundFreezeLinuxMint(),
                         ),
                       ),
+                      if (showOneTime)
+                        InkWell(
+                          onTap: () => setState(() {
+                            _tsrsShowTemporaryPassword = !_tsrsShowTemporaryPassword;
+                          }),
+                          child: Tooltip(
+                            message: _tsrsShowTemporaryPassword ? 'Ocultar senha' : 'Mostrar senha',
+                            child: Icon(
+                              _tsrsShowTemporaryPassword ? Icons.visibility_off : Icons.visibility,
+                              size: 19,
+                            ),
+                          ),
+                        ).marginOnly(right: 4, top: 4),
                       if (showOneTime)
                         AnimatedRotationWidget(
                           onPressed: () => bind.mainUpdateTemporaryPassword(),
