@@ -50,6 +50,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   Timer? _updateTimer;
   bool isCardClosed = false;
   bool _tsrsShowTemporaryPassword = false;
+  final _tsrsRemoteId = TextEditingController();
 
   final RxBool _editHover = false.obs;
   final RxBool _block = false.obs;
@@ -60,6 +61,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   Widget build(BuildContext context) {
     super.build(context);
     final isIncomingOnly = bind.isIncomingOnly();
+    if (isWindows && !isIncomingOnly && !bind.isOutgoingOnly()) {
+      return _buildBlock(child: _buildTsrsCompactHome(context));
+    }
     return _buildBlock(
         child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -69,6 +73,148 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         if (!isIncomingOnly) Expanded(child: buildRightPane(context)),
       ],
     ));
+  }
+
+  // Windows laboratory front end. It uses the existing RustDesk session and
+  // service models; no simulated credentials or connection status.
+  Widget _buildTsrsCompactHome(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    Widget section(String title, List<Widget> children) => Card(
+          elevation: 0,
+          margin: const EdgeInsets.only(bottom: 12),
+          shape: RoundedRectangleBorder(
+            side: BorderSide(color: theme.dividerColor),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(title, style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600)),
+                const SizedBox(height: 12),
+                ...children,
+              ],
+            ),
+          ),
+        );
+
+    return Container(
+      color: theme.scaffoldBackgroundColor,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.desktop_windows, size: 36, color: colors.primary),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('TSRS Remote', style: theme.textTheme.headlineSmall
+                              ?.copyWith(fontWeight: FontWeight.bold)),
+                          Text('TS Informática • Laboratório 2.1',
+                              style: theme.textTheme.bodySmall),
+                        ],
+                      ),
+                    ),
+                    if (!bind.isDisableSettings())
+                      IconButton(
+                        tooltip: 'Configurações',
+                        icon: const Icon(Icons.settings_outlined),
+                        onPressed: () => DesktopTabPage.onAddSetting(),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                buildPresetPasswordWarning(),
+                section('Receber suporte', [
+                  Text('Compartilhe seu ID e senha somente com um técnico autorizado.',
+                      style: theme.textTheme.bodySmall),
+                  const SizedBox(height: 8),
+                  ChangeNotifierProvider.value(
+                    value: gFFI.serverModel,
+                    child: Consumer<ServerModel>(
+                      builder: (context, model, _) => buildIDBoard(context),
+                    ),
+                  ),
+                  const Divider(),
+                  buildPasswordBoard(context),
+                ]),
+                section('Conectar a outro computador', [
+                  TextField(
+                    controller: _tsrsRemoteId,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: const InputDecoration(
+                      labelText: 'ID do computador remoto',
+                      prefixIcon: Icon(Icons.computer),
+                      border: OutlineInputBorder(),
+                    ),
+                    onSubmitted: (_) => _tsrsConnect(context),
+                  ),
+                  const SizedBox(height: 12),
+                  ElevatedButton.icon(
+                    icon: const Icon(Icons.arrow_forward),
+                    label: const Text('Conectar'),
+                    onPressed: () => _tsrsConnect(context),
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text('A senha do destino será solicitada pelo motor de acesso remoto. '
+                      'Autenticação administrativa central ainda não integrada.',
+                      style: theme.textTheme.bodySmall),
+                ]),
+                section('Serviço e servidor', [
+                  const OnlineStatusWidget(),
+                  if (!bind.isDisableSettings())
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.dns_outlined),
+                      label: const Text('Configurar servidor'),
+                      onPressed: () => DesktopTabPage.onAddSetting(
+                          initialPage: SettingsTabKey.network),
+                    ),
+                  if (!bind.isDisableInstallation() && !bind.mainIsInstalled())
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.install_desktop),
+                      label: const Text('Instalar serviço no Windows'),
+                      onPressed: () async {
+                        await rustDeskWinManager.closeAllSubWindows();
+                        bind.mainGotoInstall();
+                      },
+                    ),
+                  if (systemError.isNotEmpty)
+                    Text(systemError, style: TextStyle(color: colors.error)),
+                ]),
+                Text('Base tecnológica RustDesk • AGPL-3.0 • Uso autorizado',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _tsrsConnect(BuildContext context) {
+    final id = _tsrsRemoteId.text.trim();
+    if (id.isEmpty) {
+      showToast('Informe o ID do computador remoto.');
+      return;
+    }
+    // Preserve native connection authentication, approval, and encryption.
+    connect(context, id.replaceAll(' ', ''));
   }
 
   Widget _buildBlock({required Widget child}) {
@@ -372,7 +518,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                           child: TextFormField(
                             controller: model.serverPasswd,
                             readOnly: true,
-                            obscureText: showOneTime && !_tsrsShowTemporaryPassword,
+                            obscureText: showOneTime && !_tsrsShowTemporaryPassword &&
+                                model.serverPasswd.text.trim().isNotEmpty &&
+                                model.serverPasswd.text.trim() != '-',
                             enableInteractiveSelection: !showOneTime || _tsrsShowTemporaryPassword,
                             decoration: InputDecoration(
                               border: InputBorder.none,
@@ -945,6 +1093,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
 
   @override
   void dispose() {
+    _tsrsRemoteId.dispose();
     _uniLinksSubscription?.cancel();
     Get.delete<RxBool>(tag: 'stop-service');
     _updateTimer?.cancel();
